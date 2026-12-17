@@ -24,6 +24,13 @@
 
 namespace sss {
 
+// Convert a filesystem path to a UTF-8 string (generic/forward-slash form).
+// Use for names stored in archives and for cross-platform comparisons.
+std::string path_to_utf8(const std::filesystem::path& p);
+
+// Interpret a UTF-8 string as a filesystem path.
+std::filesystem::path utf8_to_path(const std::string& s);
+
 struct ScanOptions {
     bool recursive = true;
     bool ignore_dot = false;

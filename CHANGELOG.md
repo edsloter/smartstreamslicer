@@ -5,6 +5,25 @@ All notable changes to SmartStreamSlicer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-09-24
+
+### Fixed
+
+- Unicode/non-ASCII file paths (e.g. Russian, CJK) now work on Windows and Linux.
+  - File names stored in archives are now encoded as UTF-8 (portable) instead of
+    the platform's narrow locale encoding.
+  - File I/O uses wide-path-aware opens on Windows, so files whose names are not
+    representable in the active system code page can be read and written.
+  - Decoding an archive created on Linux with Unicode names now correctly
+    reconstructs those paths on Windows (and vice versa).
+- Rejected Windows drive-letter/rooted paths in archived names during decode as
+  an extra safety check.
+
+### Changed
+
+- Program version bumped to `0.1.2`. The stream header's packed SemVer therefore
+  changes from `v0.1.1` to `v0.1.2`; the on-disk layout is unchanged.
+
 ## [0.1.1] - 2026-09-24
 
 ### Added

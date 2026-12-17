@@ -41,7 +41,7 @@ constexpr uint64_t kCopyBuf = 1 << 20;
 constexpr size_t kMaxOpenOutputs = 400;
 
 struct OutFile {
-    std::string path;
+    fs::path path;
     FILE* f = nullptr;
     std::unique_ptr<Xxh3Stream> verifier;
     uint64_t size = 0;
@@ -54,10 +54,13 @@ bool valid_magic(const std::array<uint8_t, 4>& m) { return m == kMagic; }
 bool safe_rel_path(const std::string& name) {
     if (name.empty()) return false;
     if (name.front() == '/' || name.front() == '\\') return false;
-    fs::path p(name);
+    // Name is UTF-8; parse it as UTF-8 so path components are correct on Windows.
+    fs::path p = utf8_to_path(name);
     for (const auto& comp : p) {
         if (comp == "..") return false;
     }
+    // Also reject Windows drive-letter absolute paths (e.g. "C:foo").
+    if (p.has_root_path() || p.has_root_name()) return false;
     return true;
 }
 
@@ -68,7 +71,7 @@ Rc decode(const Options& o) {
     const bool to_stdout = o.output == "-";
 
     std::string base;
-    std::vector<std::string> part_paths;
+    std::vector<fs::path> part_paths;
     uint32_t total_chunks = 0;
     uint64_t file_count = 0;
     uint32_t stream_version = 0;
@@ -82,7 +85,7 @@ Rc decode(const Options& o) {
             base = o.input;
         }
         const fs::path bp(base);
-        const std::string stem = bp.filename().string();
+        const std::string stem = path_to_utf8(bp.filename());
         std::vector<std::pair<uint64_t, fs::path>> found;
         std::error_code ec;
         fs::path parent = bp.parent_path();
@@ -90,7 +93,7 @@ Rc decode(const Options& o) {
         for (fs::directory_iterator it(parent, ec), end; it != end; it.increment(ec)) {
             if (ec) break;
             if (!it->is_regular_file(ec)) continue;
-            const std::string fn = it->path().filename().string();
+            const std::string fn = path_to_utf8(it->path().filename());
             const std::string prefix = stem + ".sss";
             if (fn.size() <= prefix.size() || fn.compare(0, prefix.size(), prefix) != 0) continue;
             const std::string digits = fn.substr(prefix.size());
@@ -113,17 +116,17 @@ Rc decode(const Options& o) {
         }
         std::sort(found.begin(), found.end(),
                   [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (const auto& p : found) part_paths.push_back(p.second.string());
+        for (const auto& p : found) part_paths.push_back(p.second);
     }
 
-    FILE* in = from_stdin ? stdin : std::fopen(part_paths[0].c_str(), "rb");
+    FILE* in = from_stdin ? stdin : fopen_path(part_paths[0], "rb");
     if (!from_stdin && in == nullptr) {
-        log_error("cannot open first part: " + part_paths[0]);
+        log_error("cannot open first part: " + path_to_utf8(part_paths[0]));
         return Rc::IoError;
     }
 
     std::map<std::string, OutFile> outputs;
-    std::vector<std::string> created;
+    std::vector<fs::path> created;
     std::vector<char> copybuf(kCopyBuf);
     std::vector<uint8_t> raw;
     Rc rc = Rc::Ok;
@@ -168,9 +171,9 @@ Rc decode(const Options& o) {
             return true;
         }
         make_room();
-        FILE* f = std::fopen(of.path.c_str(), "ab");
+        FILE* f = fopen_path(of.path, "ab");
         if (f == nullptr) {
-            log_error("cannot reopen output: " + of.path);
+            log_error("cannot reopen output: " + path_to_utf8(of.path));
             return false;
         }
         of.f = f;
@@ -192,7 +195,7 @@ Rc decode(const Options& o) {
     for (uint32_t part = 0; part < total_chunks || part == 0; ++part) {
         if (!from_stdin && part > 0) {
             const std::string pn = make_part_name(base, part, total_chunks);
-            in = std::fopen(pn.c_str(), "rb");
+            in = fopen_path(fs::path(pn), "rb");
             if (in == nullptr) {
                 log_error("missing part file: " + pn);
                 rc = Rc::IoError;
@@ -407,40 +410,41 @@ Rc decode(const Options& o) {
                     rc = Rc::FormatError;
                     goto cleanup_part;
                 }
-                const fs::path dst_path = fs::path(o.output) / sl.name;
+                // Archive names are UTF-8; interpret them as such on all platforms.
+                const fs::path dst_path = fs::path(o.output) / utf8_to_path(sl.name);
                 std::error_code ec;
                 if (!dst_path.parent_path().empty() &&
                     !fs::exists(dst_path.parent_path(), ec) &&
                     !fs::create_directories(dst_path.parent_path(), ec)) {
                     log_error("cannot create output directory: " +
-                              dst_path.parent_path().string());
+                              path_to_utf8(dst_path.parent_path()));
                     rc = Rc::IoError;
                     goto cleanup_part;
                 }
                 if (ec) {
-                    log_error("cannot prepare output path: " + dst_path.string());
+                    log_error("cannot prepare output path: " + path_to_utf8(dst_path));
                     rc = Rc::IoError;
                     goto cleanup_part;
                 }
                 if (!o.force && fs::exists(dst_path, ec) && !ec) {
-                    log_error("output exists (use -f to overwrite): " + dst_path.string());
+                    log_error("output exists (use -f to overwrite): " + path_to_utf8(dst_path));
                     rc = Rc::IoError;
                     goto cleanup_part;
                 }
                 make_room();
-                FILE* f = std::fopen(dst_path.string().c_str(), "wb");
+                FILE* f = fopen_path(dst_path, "wb");
                 if (f == nullptr) {
-                    log_error("cannot create output: " + dst_path.string());
+                    log_error("cannot create output: " + path_to_utf8(dst_path));
                     rc = Rc::IoError;
                     goto cleanup_part;
                 }
                 OutFile nf;
-                nf.path = dst_path.string();
+                nf.path = dst_path;
                 nf.f = f;
                 nf.size = sl.size;
                 nf.expected_hash = sl.payload_xxh3;
                 if (o.verify) nf.verifier = std::make_unique<Xxh3Stream>();
-                created.push_back(dst_path.string());
+                created.push_back(dst_path);
                 it = outputs.emplace(sl.name, std::move(nf)).first;
                 ++open_outputs;
                 touch(sl.name);
@@ -507,7 +511,7 @@ Rc decode(const Options& o) {
 
         if (!from_stdin) {
             std::error_code ec;
-            uintmax_t fsz = fs::file_size(fs::path(part_paths[part]), ec);
+            uintmax_t fsz = fs::file_size(part_paths[part], ec);
             if (!ec && fsz != ch.chunk_size) {
                 log_error("part file size mismatch in part " + std::to_string(part));
                 rc = Rc::DataError;
@@ -584,7 +588,10 @@ Rc decode(const Options& o) {
             }
         }
         if (!to_stdout && !o.keep) {
-            for (const auto& p : created) std::remove(p.c_str());
+            for (const auto& p : created) {
+                std::error_code ec;
+                fs::remove(p, ec);
+            }
         }
     }
 

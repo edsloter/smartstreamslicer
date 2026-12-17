@@ -27,9 +27,23 @@
 namespace sss {
 namespace fs = std::filesystem;
 
+std::string path_to_utf8(const fs::path& p) {
+    auto u8 = p.generic_u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+fs::path utf8_to_path(const std::string& s) {
+#ifdef __cpp_char8_t
+    return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+#else
+    return fs::u8path(s);
+#endif
+}
+
 std::vector<std::string> read_file_list(const std::string& path) {
     std::vector<std::string> out;
-    std::ifstream in(path);
+    // Open via fs::path so wide (Unicode) paths work on Windows.
+    std::ifstream in{fs::path(path)};
     if (!in) return out;
     std::string line;
     while (std::getline(in, line)) {
@@ -51,7 +65,7 @@ std::string lower(std::string s) {
 
 bool is_dot_path(const fs::path& p) {
     for (const auto& comp : p) {
-        const std::string s = comp.string();
+        const std::string s = path_to_utf8(comp);
         if (!s.empty() && s.front() == '.') return true;
     }
     return false;
@@ -60,7 +74,7 @@ bool is_dot_path(const fs::path& p) {
 bool is_ignored(const fs::path& p, const ScanOptions& opts) {
     if (opts.ignore_dot && is_dot_path(p)) return true;
     if (!opts.ignore_ext.empty()) {
-        std::string ext = lower(p.extension().string());
+        std::string ext = lower(path_to_utf8(p.extension()));
         if (!ext.empty() && ext.front() == '.') {
             ext.erase(0, 1);
             if (std::find(opts.ignore_ext.begin(), opts.ignore_ext.end(), ext) !=
@@ -102,7 +116,8 @@ ScanResult scan_inputs(const std::vector<std::string>& roots, const ScanOptions&
             if (is_ignored(root, opts)) continue;
             PathEntry e;
             e.abs_path = fs::absolute(root);
-            e.rel_name = root.filename().string();
+            // Store names as UTF-8 so archives are portable across platforms/locales.
+            e.rel_name = path_to_utf8(root.filename());
             e.size = static_cast<uint64_t>(fs::file_size(root, ec));
             if (ec) {
                 r.error = "cannot stat file: " + root_str;
@@ -123,7 +138,8 @@ ScanResult scan_inputs(const std::vector<std::string>& roots, const ScanOptions&
             e.abs_path = p;
             fs::path rel = fs::relative(p, base, ec2);
             if (ec2) return;
-            e.rel_name = rel.generic_string();
+            // Store names as UTF-8 so archives are portable across platforms/locales.
+            e.rel_name = path_to_utf8(rel);
             e.size = static_cast<uint64_t>(fs::file_size(p, ec2));
             if (ec2) return;
             r.entries.push_back(std::move(e));

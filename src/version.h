@@ -22,8 +22,8 @@
 
 #define SSS_VERSION_MAJOR 0
 #define SSS_VERSION_MINOR 1
-#define SSS_VERSION_PATCH 1
-#define SSS_VERSION_STRING "0.1.1"
+#define SSS_VERSION_PATCH 2
+#define SSS_VERSION_STRING "0.1.2"
 
 namespace sss {
 

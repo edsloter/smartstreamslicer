@@ -442,7 +442,7 @@ Rc encode(const Options& o) {
             FILE* f = spool;
             bool owned = false;
             if (!from_stdin) {
-                f = std::fopen(entries[i].abs_path.string().c_str(), "rb");
+                f = fopen_path(entries[i].abs_path, "rb");
                 if (f == nullptr) {
                     log_error("cannot open input: " + entries[i].rel_name);
                     if (spool) std::fclose(spool);
@@ -494,7 +494,7 @@ Rc encode(const Options& o) {
         logv(2, "hashing payloads...");
         std::vector<char> buf(kCopyBuf);
         for (auto& pf : plan.files) {
-            FILE* in = std::fopen(pf.abs_path.string().c_str(), "rb");
+            FILE* in = fopen_path(pf.abs_path, "rb");
             if (in == nullptr) {
                 log_error("cannot open input: " + pf.name);
                 if (spool) std::fclose(spool);
@@ -573,7 +573,7 @@ Rc encode(const Options& o) {
         FILE* f = to_stdout ? stdout : nullptr;
         if (!to_stdout) {
             const std::string part = make_part_name(base, ci, plan.chunks.size());
-            f = std::fopen(part.c_str(), "wb");
+            f = fopen_path(fs::path(part), "wb");
             if (f == nullptr) {
                 log_error("cannot create output part: " + part);
                 return Rc::IoError;
@@ -649,7 +649,7 @@ Rc encode(const Options& o) {
                     left -= n;
                 }
             } else {
-                FILE* in = std::fopen(plan.files[fid].abs_path.string().c_str(), "rb");
+                FILE* in = fopen_path(plan.files[fid].abs_path, "rb");
                 if (in == nullptr) {
                     log_error("cannot open input: " + plan.files[fid].name);
                     if (!to_stdout) std::fclose(f);

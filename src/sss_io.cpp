@@ -114,4 +114,16 @@ bool file_seek(FILE* f, int64_t offset, int origin) {
 #endif
 }
 
+FILE* fopen_path(const std::filesystem::path& path, const char* mode) {
+#ifdef _WIN32
+    std::wstring wmode;
+    for (const char* p = mode; *p != '\0'; ++p) {
+        wmode.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*p)));
+    }
+    return _wfopen(path.c_str(), wmode.c_str());
+#else
+    return std::fopen(path.c_str(), mode);
+#endif
+}
+
 } // namespace sss

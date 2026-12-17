@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -45,5 +46,9 @@ bool parse_size(std::string_view text, uint64_t& out);
 bool safe_write(FILE* f, const void* data, size_t len);
 bool safe_read(FILE* f, void* data, size_t len);
 bool file_seek(FILE* f, int64_t offset, int origin);
+
+// Open a file using a filesystem path. On Windows this uses the wide-character
+// API so Unicode paths work regardless of the active code page.
+FILE* fopen_path(const std::filesystem::path& path, const char* mode);
 
 } // namespace sss
